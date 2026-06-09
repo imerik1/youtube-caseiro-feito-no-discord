@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Youtube</title>
+</head>
+
+<body>
+    <p id="status">Preparando video...</p>
+    <button data-quality="144" onclick="changeQuality('144')" type="button">144p</button>
+    <button data-quality="360" onclick="changeQuality('360')" type="button">360p</button>
+    <button data-quality="720" onclick="changeQuality('720')" type="button">720p</button>
+    <button data-quality="1080" onclick="changeQuality('1080')" type="button">1080p</button>
+    <button onclick="copyLinkVideo()" type="button">Compartilhar vídeo</button>
+    <br />
+    <small>O vídeo ta acabando em 2:45 (não é bug do site, foi problema na conversão do ffmpeg)</small>
+    <script>
+        const allQualities = {
+            "144": true,
+            "360": true,
+            "720": true,
+            "1080": true
+        }
+
+        const searchParams = new URLSearchParams(window.location.search);
+        let quality = allQualities[searchParams.get("vq")] ? searchParams.get("vq") : "360";
+        const status = document.querySelector("#status");
+
+        const disableButtonsQuality = (quality) => {
+            Object.keys(allQualities).forEach(key => {
+                const button = document.querySelector(`button[data-quality="${key}"]`);
+
+                if (key === quality) {
+                    button.setAttribute("disabled", "true");
+                } else {
+                    button.removeAttribute("disabled");
+                }
+            })
+        }
+
+        const copyLinkVideo = async () => {
+            const video = document.getElementById("video_atual");
+            const url = new URL("http://localhost:3000");
+            url.searchParams.append("ct", video.currentTime);
+            url.searchParams.append("vq", quality);
+
+            await navigator.clipboard.writeText(url.toString());
+        }
+
+        const createVideo = () => {
+            const video = document.createElement("video");
+            const searchParams = new URLSearchParams(window.location.search);
+
+            const currentTime = searchParams.get("ct") ? +searchParams.get("ct") : 0;
+
+            video.style.width = "100%";
+            video.style.maxWidth = "500px";
+            video.style.height = "auto";
+            video.controls = true;
+            video.muted = true;
+            video.currentTime = currentTime;
+            return video;
+        }
+
+        const changeQuality = (value) => {
+            const video = document.getElementById("video_atual");
+            const src = video.getAttribute("srcSource");
+
+            const newVideo = createVideo();
+
+            const currentTime = video.currentTime;
+            const isPlaying = !video.paused;
+
+            newVideo.src = src + "?quality=" + value;
+
+            newVideo.onloadedmetadata = () => {
+                video.insertAdjacentElement("afterend", newVideo);
+                newVideo.controls = video.controls;
+                newVideo.muted = video.muted;
+                newVideo.currentTime = currentTime;
+                newVideo.playbackRate = video.playbackRate;
+                newVideo.setAttribute("srcSource", src);
+
+                quality = value;
+                disableButtonsQuality(quality);
+
+                video.remove();
+                newVideo.setAttribute("id", "video_atual");
+
+                if (isPlaying) {
+                    newVideo.play().catch(error => {
+                        console.log("Autoplay prevented:", error);
+                    });
+                }
+            };
+
+            newVideo.load();
+        }
+
+        async function fetchVideoInfo() {
+            const response = await fetch("/video/info");
+
+            if (!response.ok) {
+                throw new Error("Nao foi possivel carregar a lista de chunks.");
+            }
+
+            return response.json();
+        }
+
+        async function bootstrap() {
+            const video = createVideo();
+            video.setAttribute("id", "video_atual");
+
+            document.querySelector("body").insertAdjacentElement("afterbegin", video);
+
+            try {
+                disableButtonsQuality(quality);
+
+                const info = await fetchVideoInfo();
+                video.src = info.src + "?quality=" + quality;
+                video.setAttribute("srcSource", info.src);
+                video.load();
+                status.textContent = "Video configurado para streaming progressivo.";
+            } catch (error) {
+                status.textContent = "Falha ao carregar o video.";
+                console.error(error);
+            }
+        }
+
+        bootstrap()
+    </script>
+</body>
+
+</html>
